@@ -142,8 +142,15 @@
       mostrarMsg('', '');
 
       google.script.run
-        .withSuccessHandler(function() {
+        .withSuccessHandler(function(res) {
           btn.disabled = false;
+          if (!res || !res.exacto) {
+            mostrarMsg('No se pudo confirmar el guardado en la hoja Presupuesto. Revisa que las columnas Año y Mes sean números.', 'error');
+            return;
+          }
+          document.querySelectorAll('#lista input').forEach(function(input) {
+            input.value = res.valores[input.dataset.categoria] || 0;
+          });
           mostrarMsg('Presupuesto guardado ✓', 'ok');
           document.getElementById('origen').textContent = '';
         })
