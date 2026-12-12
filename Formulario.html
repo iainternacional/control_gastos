@@ -23,33 +23,15 @@
     <div class="panel angosto">
       <h2>Registrar gasto</h2>
       <form id="form">
-        <div class="fila-campos">
-          <div class="campo">
-            <label for="fecha">Fecha</label>
-            <input type="date" id="fecha" required>
-          </div>
-          <div class="campo">
-            <label for="categoria">Categoría</label>
-            <select id="categoria" required></select>
-          </div>
-          <div class="campo">
-            <label for="monto">Monto</label>
-            <input type="number" id="monto" min="0" step="0.01" placeholder="0" required>
-          </div>
-        </div>
-        <div id="nuevaCategoriaBox" style="display:none;">
-          <div class="campo">
-            <label for="nuevaCategoriaInput">Nombre de la categoría nueva</label>
-            <input type="text" id="nuevaCategoriaInput" placeholder="Ej: Mascotas">
-          </div>
-          <div class="campo">
-            <button type="button" class="btn secundario" id="btnGuardarCategoria">Agregar categoría</button>
-          </div>
-        </div>
         <div class="campo">
-          <label for="descripcion">Descripción</label>
-          <input type="text" id="descripcion" placeholder="Ej: Mercado del mes" required>
+          <label for="fecha">Fecha</label>
+          <input type="date" id="fecha" required>
         </div>
+
+        <div id="productos"></div>
+        <button type="button" class="btn secundario" id="btnAgregarProducto">+ Agregar otro producto</button>
+
+        <div class="total-compra" id="total"></div>
         <button type="submit" class="btn ancho" id="submitBtn">Guardar gasto</button>
         <div id="msg"></div>
       </form>
@@ -60,79 +42,174 @@
     document.getElementById('fecha').valueAsDate = new Date();
 
     const OPCION_NUEVA = '__nueva__';
+    let categorias = [];
+    let subcategorias = {};
+    let cargado = false;
 
-    function agregarOpcionCategoria(select, cat) {
-      const opt = document.createElement('option');
-      opt.value = cat;
-      opt.textContent = cat;
-      select.insertBefore(opt, document.getElementById('opcionNuevaCategoria'));
-      return opt;
+    function ordenar(lista) {
+      return lista.slice().sort(function(a, b) {
+        return a.localeCompare(b, 'es', { sensitivity: 'base' });
+      });
     }
 
-    google.script.run.withSuccessHandler(function(categorias) {
-      const select = document.getElementById('categoria');
+    function llenarCategorias(select, seleccion) {
+      select.innerHTML = '';
       categorias.forEach(function(cat) {
-        agregarOpcionCategoria(select, cat);
+        const opt = document.createElement('option');
+        opt.value = cat;
+        opt.textContent = cat;
+        select.appendChild(opt);
       });
-      const opcionNueva = document.createElement('option');
-      opcionNueva.id = 'opcionNuevaCategoria';
-      opcionNueva.value = OPCION_NUEVA;
-      opcionNueva.textContent = '+ Agregar categoría nueva';
-      select.appendChild(opcionNueva);
-    }).getCategorias();
+      const nueva = document.createElement('option');
+      nueva.value = OPCION_NUEVA;
+      nueva.textContent = '+ Agregar categoría nueva';
+      select.appendChild(nueva);
+      if (seleccion) select.value = seleccion;
+    }
 
-    document.getElementById('categoria').addEventListener('change', function() {
-      const box = document.getElementById('nuevaCategoriaBox');
-      if (this.value === OPCION_NUEVA) {
-        box.style.display = 'block';
-        document.getElementById('nuevaCategoriaInput').focus();
-      } else {
-        box.style.display = 'none';
-      }
-    });
+    function actualizarSubcategorias(producto) {
+      const categoria = producto.querySelector('.p-categoria').value;
+      const subs = ordenar(subcategorias[categoria] || []);
+      const select = producto.querySelector('.p-subcategoria');
+      select.innerHTML = '';
+      const ninguna = document.createElement('option');
+      ninguna.value = '';
+      ninguna.textContent = 'Sin subcategoría';
+      select.appendChild(ninguna);
+      subs.forEach(function(sub) {
+        const opt = document.createElement('option');
+        opt.value = sub;
+        opt.textContent = sub;
+        select.appendChild(opt);
+      });
+      producto.querySelector('.p-sub-box').style.display = subs.length ? 'block' : 'none';
+    }
 
-    document.getElementById('btnGuardarCategoria').addEventListener('click', function() {
-      const input = document.getElementById('nuevaCategoriaInput');
-      const btn = this;
+    function renumerar() {
+      const productos = document.querySelectorAll('.producto');
+      productos.forEach(function(p, i) {
+        p.querySelector('.p-titulo').textContent = 'Producto ' + (i + 1);
+        p.querySelector('.p-quitar').style.display = productos.length > 1 ? 'inline-block' : 'none';
+      });
+    }
+
+    function actualizarTotal() {
+      let total = 0;
+      let cantidad = 0;
+      document.querySelectorAll('.p-monto').forEach(function(input) {
+        total += Number(input.value) || 0;
+        cantidad++;
+      });
+      document.getElementById('total').textContent = cantidad > 1
+        ? 'Total de la compra: ' + total.toLocaleString('es-CO')
+        : '';
+    }
+
+    function crearProducto(categoriaInicial) {
+      const producto = document.createElement('div');
+      producto.className = 'producto';
+      producto.innerHTML =
+        '<div class="producto-cab"><span class="p-titulo"></span>' +
+        '<button type="button" class="btn secundario p-quitar">Quitar</button></div>' +
+        '<div class="fila-campos">' +
+          '<div class="campo"><label>Categoría</label><select class="p-categoria" required></select></div>' +
+          '<div class="campo p-sub-box" style="display:none;"><label>Subcategoría (opcional)</label><select class="p-subcategoria"></select></div>' +
+          '<div class="campo"><label>Monto</label><input type="number" class="p-monto" min="0" step="0.01" placeholder="0" required></div>' +
+        '</div>' +
+        '<div class="campo"><label>Descripción</label><input type="text" class="p-descripcion" placeholder="Ej: Pollo" required></div>';
+
+      const select = producto.querySelector('.p-categoria');
+      llenarCategorias(select, categoriaInicial);
+      actualizarSubcategorias(producto);
+
+      select.addEventListener('change', function() {
+        if (select.value === OPCION_NUEVA) {
+          crearCategoriaNueva(select, producto);
+        } else {
+          actualizarSubcategorias(producto);
+        }
+      });
+      producto.querySelector('.p-monto').addEventListener('input', actualizarTotal);
+      producto.querySelector('.p-quitar').addEventListener('click', function() {
+        producto.remove();
+        renumerar();
+        actualizarTotal();
+      });
+
+      document.getElementById('productos').appendChild(producto);
+      renumerar();
+      actualizarTotal();
+      return producto;
+    }
+
+    function crearCategoriaNueva(select, producto) {
       const msg = document.getElementById('msg');
-      const nombre = input.value.trim();
-
+      const nombre = (prompt('Nombre de la categoría nueva') || '').trim();
       if (!nombre) {
-        msg.textContent = 'Escribe un nombre para la categoría';
-        msg.className = 'error';
+        select.value = categorias[0] || '';
+        actualizarSubcategorias(producto);
         return;
       }
-
-      btn.disabled = true;
-      msg.textContent = '';
-      msg.className = '';
-
+      select.disabled = true;
       google.script.run
         .withSuccessHandler(function(resultado) {
-          const select = document.getElementById('categoria');
-          const opt = agregarOpcionCategoria(select, resultado.categoria);
-          select.value = opt.value;
-          document.getElementById('nuevaCategoriaBox').style.display = 'none';
-          input.value = '';
-          btn.disabled = false;
+          categorias.push(resultado.categoria);
+          document.querySelectorAll('.producto').forEach(function(p) {
+            const s = p.querySelector('.p-categoria');
+            llenarCategorias(s, s === select ? resultado.categoria : s.value);
+          });
+          select.disabled = false;
+          actualizarSubcategorias(producto);
           msg.textContent = 'Categoría agregada ✓';
           msg.className = 'ok';
         })
         .withFailureHandler(function(err) {
+          select.disabled = false;
+          select.value = categorias[0] || '';
+          actualizarSubcategorias(producto);
           msg.textContent = 'Error: ' + err.message;
           msg.className = 'error';
-          btn.disabled = false;
         })
         .addCategoria(nombre);
+    }
+
+    document.getElementById('btnAgregarProducto').addEventListener('click', function() {
+      if (!cargado) return;
+      const anteriores = document.querySelectorAll('.p-categoria');
+      // La categoría del último producto se hereda: las compras suelen ser de la misma categoría.
+      const ultima = anteriores.length ? anteriores[anteriores.length - 1].value : '';
+      const nuevo = crearProducto(ultima === OPCION_NUEVA ? '' : ultima);
+      nuevo.querySelector('.p-descripcion').focus();
     });
+
+    google.script.run.withSuccessHandler(function(cats) {
+      categorias = cats;
+      google.script.run.withSuccessHandler(function(mapa) {
+        subcategorias = mapa;
+        cargado = true;
+        crearProducto('');
+      }).getSubcategoriasTodas();
+    }).getCategorias();
 
     document.getElementById('form').addEventListener('submit', function(e) {
       e.preventDefault();
       const btn = document.getElementById('submitBtn');
       const msg = document.getElementById('msg');
-      const categoria = document.getElementById('categoria').value;
 
-      if (categoria === OPCION_NUEVA) {
+      const items = [];
+      let invalido = false;
+      document.querySelectorAll('.producto').forEach(function(p) {
+        const categoria = p.querySelector('.p-categoria').value;
+        if (categoria === OPCION_NUEVA) invalido = true;
+        items.push({
+          categoria: categoria,
+          subcategoria: p.querySelector('.p-subcategoria').value,
+          descripcion: p.querySelector('.p-descripcion').value,
+          monto: p.querySelector('.p-monto').value
+        });
+      });
+
+      if (invalido) {
         msg.textContent = 'Primero agrega la categoría nueva o elige otra';
         msg.className = 'error';
         return;
@@ -142,24 +219,21 @@
       msg.textContent = '';
       msg.className = '';
 
-      const fecha = document.getElementById('fecha').value;
-      const descripcion = document.getElementById('descripcion').value;
-      const monto = document.getElementById('monto').value;
-
       google.script.run
-        .withSuccessHandler(function() {
-          msg.textContent = 'Gasto guardado ✓';
-          msg.className = 'ok';
+        .withSuccessHandler(function(res) {
+          const ultima = items[items.length - 1].categoria;
+          document.getElementById('productos').innerHTML = '';
+          crearProducto(ultima);
           btn.disabled = false;
-          document.getElementById('descripcion').value = '';
-          document.getElementById('monto').value = '';
+          msg.textContent = res.guardados > 1 ? res.guardados + ' productos guardados ✓' : 'Gasto guardado ✓';
+          msg.className = 'ok';
         })
         .withFailureHandler(function(err) {
           msg.textContent = 'Error: ' + err.message;
           msg.className = 'error';
           btn.disabled = false;
         })
-        .addExpense(fecha, categoria, descripcion, monto);
+        .addExpenses(document.getElementById('fecha').value, items);
     });
   </script>
 </body>
