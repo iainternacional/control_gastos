@@ -289,9 +289,8 @@
     }
 
     function actualizarBotones() {
-      const esMesActual = anioActual === hoy.getFullYear() && mesActual === (hoy.getMonth() + 1);
       document.getElementById('btnAnterior').disabled = !!rango;
-      document.getElementById('btnSiguiente').disabled = !!rango || esMesActual;
+      document.getElementById('btnSiguiente').disabled = !!rango;
     }
 
     function cargarHistorial() {

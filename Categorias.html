@@ -172,7 +172,9 @@
 
       const ul = document.createElement('ul');
       ul.className = 'lista-subs';
-      subs.forEach(function(sub) {
+      subs.slice().sort(function(a, b) {
+        return a.localeCompare(b, 'es', { sensitivity: 'base' });
+      }).forEach(function(sub) {
         const li = document.createElement('li');
         li.appendChild(filaEditable(sub, {
           clase: 'fila-sub',

@@ -19,7 +19,7 @@ function getSheet() {
  * con "No se puede abrir el archivo en estos momentos"). Si el usuario crea
  * un nuevo despliegue con otra URL, este valor debe actualizarse a mano.
  */
-const APP_URL = 'https://script.google.com/a/macros/ipuc.org.co/s/AKfycbw3Ha8N1l4dm7HPmv-me279741xCleAIzw2ct0PETqRU57ZZ1W2Xrmn8ae6PbBnilfpfg/exec';
+const APP_URL = 'https://script.google.com/macros/s/AKfycbwLJ5sfTTZ95RwqMYTUPpwNfhyQcozA6SWw7Q2X6K7ECyl_EnjHDqJ1q4iXdgMCzb3H/exec';
 
 const CATEGORIAS_DEFAULT = [
   'Mercado', 'Transporte', 'Vivienda/Servicios', 'Salud',
@@ -245,6 +245,29 @@ function addExpense(fecha, categoria, descripcion, monto, subcategoria) {
   return { ok: true };
 }
 
+// Registra varios productos de una misma compra: comparten la fecha y cada uno
+// queda como una fila propia en Gastos. Todo o nada: si alguno es inválido no se guarda ninguno.
+// items: [{ categoria, subcategoria, descripcion, monto }]
+function addExpenses(fecha, items) {
+  if (!items || !items.length) throw new Error('Agrega al menos un producto');
+
+  const filas = items.map((item, i) => {
+    const monto = parseFloat(item.monto);
+    if (!item.categoria) throw new Error('Producto ' + (i + 1) + ': falta la categoría');
+    if (!String(item.descripcion || '').trim()) throw new Error('Producto ' + (i + 1) + ': falta la descripción');
+    if (!(monto >= 0)) throw new Error('Producto ' + (i + 1) + ': monto inválido');
+    return [item.categoria, String(item.descripcion).trim(), monto, String(item.subcategoria || '').trim()];
+  });
+
+  const sheet = getSheet().getSheetByName('Gastos');
+  asegurarColumnaSubcategoria(sheet);
+  const partes = fecha.split('-');
+  const fechaObj = new Date(parseInt(partes[0]), parseInt(partes[1]) - 1, parseInt(partes[2]));
+  const datos = filas.map(f => [fechaObj, f[0], f[1], f[2], f[3]]);
+  sheet.getRange(sheet.getLastRow() + 1, 1, datos.length, 5).setValues(datos);
+  return { ok: true, guardados: datos.length };
+}
+
 function getCategoriasIngresos() {
   const sheet = getSheet().getSheetByName('CategoriasIngresos');
   const lastRow = sheet.getLastRow();
@@ -344,11 +367,24 @@ function setPresupuestos(anio, mes, valores) {
     }
   }
 
-  Object.keys(valores).forEach(cat => {
-    sheet.appendRow([y, m, cat, Number(valores[cat]) || 0]);
-  });
+  const filas = Object.keys(valores).map(cat => [y, m, cat, Number(valores[cat]) || 0]);
+  if (filas.length) {
+    // Escritura en bloque con formato numérico en Año/Mes: si esas columnas
+    // tuvieran formato de fecha, getValues() devolvería Date y la fila no se
+    // reconocería al leerla de nuevo.
+    const inicio = sheet.getLastRow() + 1;
+    sheet.getRange(inicio, 1, filas.length, 2).setNumberFormat('0');
+    sheet.getRange(inicio, 1, filas.length, 4).setValues(filas);
+  }
+  SpreadsheetApp.flush();
 
-  return { ok: true };
+  // Se devuelve lo que quedó realmente guardado para que la pantalla lo confirme.
+  const guardado = presupuestoEfectivo(y, m);
+  return {
+    ok: true,
+    exacto: !!guardado.origen && guardado.origen.anio === y && guardado.origen.mes === m,
+    valores: guardado.valores
+  };
 }
 
 function sumarPorMes(sheet, y, m) {
